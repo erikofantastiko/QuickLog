@@ -731,6 +731,27 @@ setFields({ ...sizerShort, accPreset: '1000', szRisk: '0.25', mgmt: '' }); M.sen
 eq(fields.vol + '|' + fields.mgmt, '0.00|', 'too small to split ⇒ no split text');
 state.splitOn = false;
 
+// 35. Real verification trades T66/67/68 from the Google Sheet journal ("Trades" tab, read
+//     2026-12-01). Account = Risk $ ÷ Risk % (the sheet stores no balance). The real sizer path
+//     (calcSize → roundVol) must reproduce the lots traded in MT5, and the split must add up to them.
+const JOURNAL = [
+  // id, instrument, risk %, Risk $, entry, SL, lots traded, split order 1 / order 2, TP1 at 2R
+  ['T66', 'XAG/USD',     '0.25', 252.07, '75.205',   '74.593',   0.08, 0.04, 0.04, 76.429],
+  ['T67', 'US100 (NDX)', '0.50', 507.09, '28817.03', '29806.94', 0.51, 0.26, 0.25, 26837.21],
+  ['T68', 'GBP/USD',     '0.25', 252.02, '1.34295',  '1.34341',  5.47, 2.74, 2.73, 1.34203]
+];
+for (const [id, inst, risk, riskUsd, entry, sl, lots, v1, v2, tp1] of JOURNAL) {
+  const p = presetByName(inst);
+  setFields({ brk: 'ftmo', inst, accPreset: 'custom', accCustom: String(riskUsd / (parseFloat(risk) / 100)),
+    szRisk: 'custom', szRiskCustom: risk, szEntry: entry, szSL: sl, szTP: '', cv: String(M.contractValueFor(p, entry)) });
+  const tot = M.roundVol(M.calcSize().vol);
+  approx(tot, lots, 1e-9, `${id} ${inst}: sizer = ${lots} lots as traded`);
+  const sp2 = M.splitPlan(parseFloat(entry), parseFloat(sl), tot, 50, M.stepFor());
+  ok(sp2.ok && Math.abs(sp2.v1 - v1) < 1e-9 && Math.abs(sp2.v2 - v2) < 1e-9 && Math.abs(sp2.v1 + sp2.v2 - tot) < 1e-9,
+    `${id}: split 50 % ⇒ ${v1} + ${v2} = ${lots}`);
+  approx(sp2.tp1, tp1, 1e-6, `${id}: TP1 at 2R = ${tp1}`);
+}
+
 /* =================== SUMMARY =================== */
 
 const total = pass + fail;
