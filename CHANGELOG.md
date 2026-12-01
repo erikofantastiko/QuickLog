@@ -2,6 +2,13 @@
 
 Version = `APP_VERSION` in `app.js` (also shown in the footer and used as the service-worker cache name).
 
+## 1.3.0 — 2026-12-01
+
+### Added
+- Partial split: new field "Partial at (R)" (default 2) next to "Partial size %" (was "Split %").
+  TP1 follows the configured R; invalid R (≤ 0) ⇒ warning and a single order. Trade Management text
+  carries the configured % and R (e.g. `Split 30/70: TP1 1.5R, TP2 target, BE at 1R`).
+
 ## 1.2.0 — 2026-12-01
 
 ### Added

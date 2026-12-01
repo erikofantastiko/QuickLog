@@ -391,6 +391,18 @@ const SHEET_BASELINE = '\t16/10/2026 10:30\tEURUSD\t\t1.08500\t\t1.08300\t1.0890
   const s60 = await page.locator('#szSplit .sz-ord').evaluateAll((els) => els.map((e) => e.dataset.line));
   ok(s60[0].includes(' 0.50 lots') && s60[1].includes(' 0.33 lots'), '60 % of 0.83 ⇒ 0.50 / 0.33 (remainder on order 1)');
 
+  // Partial at (R): 1.5R moves TP1, persists, and lands in the management text.
+  eq(await page.inputValue('#szSplitR'), '2', 'Partial at (R) defaults to 2');
+  await page.fill('#szSplitR', '1.5');
+  const r15 = await page.locator('#szSplit .sz-ord').evaluateAll((els) => els.map((e) => e.dataset.line));
+  ok(r15[0].endsWith('TP 1.08950'), 'partial at 1.5R ⇒ TP1 1.08950');
+  ok((await szText(page)).includes('TP1 AT 1.5R') || (await szText(page)).toLowerCase().includes('tp1 at 1.5r'), 'order 1 labelled TP1 at 1.5R');
+  await page.reload();
+  eq(await page.inputValue('#szSplitR'), '1.5', 'Partial at (R) survives reload');
+  await page.fill('#szSplitR', '0');
+  ok((await page.textContent('#szSplitWarn')).includes('Partial at R must be above 0'), 'R 0 ⇒ warning');
+  await page.fill('#szSplitR', '2');
+
   // Send to Trade Log.
   await page.fill('#szSplitPct', '50');
   await page.click('#toLogBtn');

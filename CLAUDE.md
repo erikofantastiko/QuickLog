@@ -82,10 +82,11 @@ Webseite. Kein Backend. Gehostet auf GitHub Pages.
   verifiziert (2026-10-16: EUR/USD, US100, ETH/USD per Screenshot).
   Sheet-Export, `SHEET_COLUMNS` und Karten bleiben davon unberührt.
 - **Partial Split (seit 1.2.0, nur Anzeige + Mgmt-Text):** Schalter „One order | Split for partials“
-  (`state.splitOn`, persistiert, **Default an**) + `#szSplitPct` (Default 50, in `PERSISTED_FIELDS`).
+  (`state.splitOn`, persistiert, **Default an**) + `#szSplitR` „Partial at (R)“ (Default 2) + `#szSplitPct` „Partial size %“ (Default 50), beide in
+  `PERSISTED_FIELDS`.
   `splitPlan` teilt die bereits gefloorte Gesamtgröße in ganzen Steps: n2 = floor(N×(100−pct)/100),
   n1 = N−n2 ⇒ Rest auf Order 1, Summe == Gesamtgröße. Min-Lot = Step. < 2 Steps ⇒ Warnung + eine Order.
-  TP1 = Entry ± 2R, TP2 = szTP; Preise mit `preset.dp` (MT5-Digits, Annahme), sonst Entry-Dezimalen.
+  TP1 = Entry ± R×dist (R aus `splitR()`, ≤0 ⇒ Warnung + eine Order), TP2 = szTP; Preise mit `preset.dp` (MT5-Digits, Annahme), sonst Entry-Dezimalen.
   `sendToLog` überträgt weiter die Gesamtgröße; `mgmt` bekommt „Split a/b: …“ nur wenn leer oder
   eigener Text (Präfix `SPLIT_MGMT_PREFIX`), eigener Text wird nie überschrieben. calcSize unverändert.
 
@@ -93,7 +94,7 @@ Webseite. Kein Backend. Gehostet auf GitHub Pages.
 
 - Schnelle Syntaxprüfung: `node --check app.js` (die Logik liegt jetzt direkt in `app.js`, keine
   `<script>`-Extraktion mehr nötig).
-- Geld-Mathematik: `node test/sizing.test.mjs` — 327 Assertions (SHEET_COLUMNS 23/28 inkl. Buchstaben-
+- Geld-Mathematik: `node test/sizing.test.mjs` — 338 Assertions (SHEET_COLUMNS 23/28 inkl. Buchstaben-
   Mapping A–W, leere Formelspalten M/N/O/P und Live↔Backtest-Ausrichtung, `contractValueFor`
   statisch/derive/cross inkl. USD/CAD & EUR/GBP, `FX_LOT` & `ACCOUNT_CCY` gepinnt, Sizing EUR/USD
   0.8333 & JPY 0.375, `roundVol`-Edges, `parseNum` inkl. Bänder, Log-R:R-Seite, Custom-Risk leer,
@@ -106,7 +107,7 @@ Webseite. Kein Backend. Gehostet auf GitHub Pages.
   Formeln/Werte direkt aus dem Quelltext (kein hartkodiertes Replikat) → regrediert bei gebrochener Mathematik.
   Quelle ist seit dem PWA-Split `app.js` (nicht mehr `index.html`). Bei `const`/Arrow bricht die
   Extraktion laut (Testfehler, nie still grün).
-- Browser: `node test/ui.test.mjs` — 96 Checks, Playwright + Chromium headless (global `playwright`
+- Browser: `node test/ui.test.mjs` — 101 Checks, Playwright + Chromium headless (global `playwright`
   nötig, fehlt es ⇒ Exit 1). Eigener Static-Server, Kraken per `page.route` gemockt, alles andere
   Externe geblockt. Prüft Cross-Sizing, Kraken-Ausfall ⇒ kein Ergebnis, manuellen Kurs + Reload,
   R-Ziele, 2-Stop-Schalter (Default Single, an/aus, Persistenz), MT5-Abgleich, UI durchgehend Englisch (kein deutscher Text sichtbar oder als String in `app.js`) und „Copy for Sheet“

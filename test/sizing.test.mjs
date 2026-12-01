@@ -131,9 +131,10 @@ const pieces = [
   extractFn('rTargets'),
   extractFn('twoStopPlan'),
   // Partial split (two MT5 orders). splitMgmtText runs inside sendToLog.
-  extractVarScalar('SPLIT_TP1_R'),
+  extractVarScalar('SPLIT_DEFAULT_R'),
   extractVarScalar('SPLIT_MGMT_PREFIX'),
   extractFn('splitPlan'),
+  extractFn('splitR'),
   extractFn('splitPct'),
   extractFn('splitMgmtText'),
   extractFn('priceDigits'),
@@ -169,7 +170,7 @@ const factory = new Function('$', 'fields', 'state', 'window', 'calls', `
   function copyText(t){ calls.push({ copied: t }); }
   ${pieces.join('\n')}
 return { PRESETS, FX_LOT, ACCOUNT_CCY, SHEET_COLUMNS, parseNum, contractValueFor, currentPreset, presetForAsset, bandFor, numOf, stepFor, roundVol, stepDecimals, getAccount, getSizerRisk, calcSize, sizeChecks, riskForVol, logRR, getLogRisk, maybeAutoDirection, TRADE_FIELDS, TRANSFER_FIELDS, sheetRisk, outsideBand, sendToLog, copyForSheet,
-           crossBase, R_MULTIPLES, priceDecimals, rTargets, twoStopPlan, SPLIT_TP1_R, splitPlan, splitPct, splitMgmtText, priceDigits, orderLine, parseSpecNum, presetSpec, mt5SpecCheck };
+           crossBase, R_MULTIPLES, priceDecimals, rTargets, twoStopPlan, SPLIT_DEFAULT_R, splitPlan, splitR, splitPct, splitMgmtText, priceDigits, orderLine, parseSpecNum, presetSpec, mt5SpecCheck };
 `);
 const M = factory($, fields, state, win, calls);
 
@@ -648,7 +649,7 @@ eq(M.presetSpec(EURGBP).ccy, 'GBP', 'presetSpec(EUR/GBP) profit currency GBP');
 /* =================== PARTIAL SPLIT (two MT5 orders) =================== */
 
 // 30. splitPlan: whole-step split, remainder → order 1, sum == total (never above).
-eq(M.SPLIT_TP1_R, 2, 'TP1 sits at 2R');
+eq(M.SPLIT_DEFAULT_R, 2, 'TP1 defaults to 2R');
 let sp = M.splitPlan(1.085, 1.082, 0.83, 50, 0.01);
 ok(sp.ok, 'split 0.83 @ 50 % is possible');
 approx(sp.v1, 0.42, 1e-9, 'order 1 = 0.42 (rounding remainder goes to order 1)');
@@ -729,6 +730,23 @@ eq(fields.vol, '0.83', 'split off: same total volume');
 state.splitOn = true;
 setFields({ ...sizerShort, accPreset: '1000', szRisk: '0.25', mgmt: '' }); M.sendToLog();
 eq(fields.vol + '|' + fields.mgmt, '0.00|', 'too small to split ⇒ no split text');
+state.splitOn = false;
+
+// 34b. Configurable partial R ("Partial at (R)").
+sp = M.splitPlan(1.085, 1.082, 0.83, 50, 0.01, 1.5);
+approx(sp.tp1, 1.0895, 1e-9, 'long partial at 1.5R ⇒ TP1 1.08950');
+ok(sp.ok && Math.abs(sp.v1 - 0.42) < 1e-9, 'partial R does not change the lot split');
+sp = M.splitPlan(1.085, 1.088, 0.83, 50, 0.01, 3);
+approx(sp.tp1, 1.076, 1e-9, 'short partial at 3R ⇒ TP1 1.07600');
+eq(M.splitPlan(1.085, 1.082, 0.83, 50, 0.01).r, 2, 'omitted R ⇒ default 2R');
+for (const bad of [0, -1, NaN]) eq(M.splitPlan(1.085, 1.082, 0.83, 50, 0.01, bad).reason, 'r', `partial R ${bad} rejected`);
+setFields({ szSplitR: '' }); eq(M.splitR(), 2, 'empty Partial at (R) = 2');
+setFields({ szSplitR: '1,5' }); approx(M.splitR(), 1.5, 1e-9, "Partial at (R) '1,5' = 1.5");
+state.splitOn = true;
+setFields({ ...sizerShort, szSplitR: '3', szSplitPct: '30', mgmt: '' }); M.sendToLog();
+eq(fields.mgmt, 'Split 30/70: TP1 3R, TP2 target, BE at 1R', 'mgmt text carries the configured R and %');
+setFields({ ...sizerShort, szSplitR: '0', szSplitPct: '50', mgmt: '' }); M.sendToLog();
+eq(fields.mgmt, '', 'invalid partial R ⇒ no split text');
 state.splitOn = false;
 
 // 35. Real verification trades T66/67/68 from the Google Sheet journal ("Trades" tab, read

@@ -11,7 +11,7 @@ var $ = function(id){ return document.getElementById(id); };
 
 // Release version. Shown in the footer and passed to the service worker as
 // './sw.js?v=…' — bumping it here is the ONE place that rolls the offline cache.
-var APP_VERSION = '1.2.0';
+var APP_VERSION = '1.3.0';
 
 /* ---------- Constants ---------- */
 
@@ -94,7 +94,7 @@ var STORAGE_KEY = 'quicklog';
 
 // Inputs/selects whose raw value is persisted verbatim.
 var PERSISTED_FIELDS = [
-  'brk','accPreset','accCustom','inst','szRisk','szRiskCustom','cv','szEntry','szSL','szTP','szSplitPct','feedInput',
+  'brk','accPreset','accCustom','inst','szRisk','szRiskCustom','cv','szEntry','szSL','szTP','szSplitR','szSplitPct','feedInput',
   'btId','pl','ast','ses','rsk','rskCustom','ent','slo','tpr','vol','stp','nte',
   // Sheet extras (optional) — columns D/F/K/L/S/U/V/W.
   'shot','exi','rskUsd','pnl','res','mgmt','emo','fbk'
@@ -515,8 +515,9 @@ function twoStopPlan(e, s, vol, cv){
 
 /* ---------- Partial split (two MT5 orders, same Entry/SL, different TP) ---------- */
 
-// Order 1 takes its TP at SPLIT_TP1_R, order 2 at the entered Take Profit.
-var SPLIT_TP1_R = 2;
+// Order 1 takes its TP at the "Partial at" R multiple (default SPLIT_DEFAULT_R),
+// order 2 at the entered Take Profit.
+var SPLIT_DEFAULT_R = 2;
 // Trade Management text the transfer writes; anything starting with the prefix
 // counts as our own text and may be replaced/cleared on the next transfer.
 var SPLIT_MGMT_PREFIX = 'Split ';
@@ -527,10 +528,14 @@ var SPLIT_MGMT_PREFIX = 'Split ';
 // exceeds the total. Minimum lot = one step (FTMO MT5: min volume = step 0.01).
 //   ok:false, reason 'small' → total < 2 × min lot (or one leg would be 0)
 //   ok:false, reason 'pct'   → split % not in (0, 100)
-function splitPlan(e, s, vol, pct, step){
+//   ok:false, reason 'r'     → partial R not above 0
+// rMult = R multiple of order 1's TP (omitted → SPLIT_DEFAULT_R).
+function splitPlan(e, s, vol, pct, step, rMult){
+  var m = rMult==null ? SPLIT_DEFAULT_R : rMult;
   var dist=Math.abs(e-s), dir = e>s ? 1 : -1;
-  var tp1=e+dir*SPLIT_TP1_R*dist;
-  var res={ok:false, reason:'', tp1: tp1>0 ? tp1 : null, v1:0, v2:0};
+  var tp1 = m>0 ? e+dir*m*dist : NaN;
+  var res={ok:false, reason:'', r:m, tp1: tp1>0 ? tp1 : null, v1:0, v2:0};
+  if(!(m>0)){ res.reason='r'; return res; }
   if(!(pct>0 && pct<100)){ res.reason='pct'; return res; }
   var N=Math.round(vol/step+1e-9);
   if(N<2){ res.reason='small'; return res; }
@@ -546,6 +551,12 @@ function priceDigits(){
   return (p && p.dp>=0) ? p.dp : priceDecimals($('szEntry').value);
 }
 
+// "Partial at" R field; empty counts as the 2R default.
+function splitR(){
+  var raw=$('szSplitR').value.trim();
+  return raw==='' ? SPLIT_DEFAULT_R : parseNum(raw);
+}
+
 // Split % field; empty counts as the 50 default.
 function splitPct(){
   var raw=$('szSplitPct').value.trim();
@@ -555,11 +566,11 @@ function splitPct(){
 // Trade Management text for the current sizer, or '' when no split applies.
 function splitMgmtText(rv){
   if(!state.splitOn || !(rv>0)) return '';
-  var pl=splitPlan(numOf('szEntry'), numOf('szSL'), rv, splitPct(), stepFor());
+  var pl=splitPlan(numOf('szEntry'), numOf('szSL'), rv, splitPct(), stepFor(), splitR());
   if(!pl.ok) return '';
   // Planned split as configured (50/50), not the step-rounded ratio (0.42/0.41 ≈ 51/49).
   var pct=splitPct(), a=+pct.toFixed(2), b=+(100-pct).toFixed(2);
-  return SPLIT_MGMT_PREFIX+a+'/'+b+': TP1 '+SPLIT_TP1_R+'R, TP2 target, BE at 1R';
+  return SPLIT_MGMT_PREFIX+a+'/'+b+': TP1 '+(+pl.r.toFixed(2))+'R, TP2 target, BE at 1R';
 }
 
 // One copyable order line, e.g. "Order 1 · BUY 0.42 lots · Entry 1.08500 · SL 1.08200 · TP 1.09100".
@@ -573,17 +584,19 @@ function splitHtml(r, rv){
   var p=currentPreset(), unit=p?p.unit:'lots';
   var e=numOf('szEntry'), s=numOf('szSL'), t=numOf('szTP');
   var pd=priceDigits(), vd=stepDecimals(), side = e>s ? 'BUY' : 'SELL';
-  var pct=splitPct(), pl=splitPlan(e, s, rv, pct, stepFor());
+  var pct=splitPct(), pl=splitPlan(e, s, rv, pct, stepFor(), splitR()), rs=isNaN(pl.r) ? '' : String(+pl.r.toFixed(2));
   var tp2 = (!isNaN(t) && !r.tpWrongSide && t!==e) ? t : NaN;
   var orders=[], h='<div class="sz-x"><div class="sz-xt" style="cursor:default">Partial split</div>';
   if(pl.ok){
-    orders.push({name:'Order 1', tag:'TP1 at '+SPLIT_TP1_R+'R', vol:pl.v1, tp:pl.tp1});
+    orders.push({name:'Order 1', tag:'TP1 at '+rs+'R', vol:pl.v1, tp:pl.tp1});
     orders.push({name:'Order 2', tag:'TP2 at target', vol:pl.v2, tp:tp2});
     if(isNaN(tp2)) h+='<div class="sz-warn soft">No valid Take Profit — order 2 has no TP yet</div>';
-    else if(r.rr!=null && r.rr<=SPLIT_TP1_R) h+='<div class="sz-warn soft">Target is at or below '+SPLIT_TP1_R+'R — TP1 sits beyond the final target</div>';
+    else if(r.rr!=null && r.rr<=pl.r) h+='<div class="sz-warn soft">Target is at or below '+rs+'R — TP1 sits beyond the final target</div>';
   } else {
-    h+='<div class="sz-warn" id="szSplitWarn">'+(pl.reason==='pct'
-      ? 'Split % must be between 1 and 99 — one order without partials'
+    h+='<div class="sz-warn" id="szSplitWarn">'+(pl.reason==='r'
+      ? 'Partial at R must be above 0 — one order without partials'
+      : pl.reason==='pct'
+      ? 'Partial size % must be between 1 and 99 — one order without partials'
       : 'Split not possible (needs at least 2 × min lot '+stepFor()+') — one order without partials')+'</div>';
     orders.push({name:'Order', tag:'no partials', vol:rv, tp:tp2});
   }
@@ -615,7 +628,7 @@ function applySplitMode(){
   if(!a||!b) return;
   a.className='mb'+(state.splitOn?'':' on'); a.setAttribute('aria-pressed', state.splitOn?'false':'true');
   b.className='mb'+(state.splitOn?' on':''); b.setAttribute('aria-pressed', state.splitOn?'true':'false');
-  if(w) w.style.display=state.splitOn?'block':'none';
+  if(w) w.style.display=state.splitOn?'':'none';
 }
 
 function sizerExtrasHtml(r, rv){
@@ -1662,6 +1675,7 @@ function bind(){
   on('stopTwo','click',function(){ setStopMode(true); });
   on('splitOne','click',function(){ setSplitMode(false); });
   on('splitTwo','click',function(){ setSplitMode(true); });
+  on('szSplitR','input',update);
   on('szSplitPct','input',update);
   on('mt5Toggle','click',toggleMt5);
   on('mt5Cs','input',renderMt5);
