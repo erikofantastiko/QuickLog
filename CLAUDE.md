@@ -128,7 +128,7 @@ Webseite. Kein Backend. Gehostet auf GitHub Pages.
 
 ## Offene Punkte
 
-iOS App: Plan in [docs/ios-plan.md](docs/ios-plan.md) (Entwurf, Etappe 0 offen).
+iOS: bleibt PWA, Capacitor als Option. Entscheidung + Bedingungen in [docs/ios-plan.md](docs/ios-plan.md).
 
 Siehe [Scratchpad.md](Scratchpad.md) für das priorisierte Backlog und die Annahme zu den
 FTMO-Contract-Values.
