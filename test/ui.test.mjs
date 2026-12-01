@@ -222,35 +222,37 @@ const SHEET_BASELINE = '\t16/10/2026 10:30\tEURUSD\t\t1.08500\t\t1.08300\t1.0890
   const { ctx, page } = await newPage();
   await page.goto(BASE);
   await setSizer(page, { inst: 'EUR/USD', entry: '1.08500', sl: '1.08300' });
-  ok((await page.textContent('#cvHint')).includes('MT5 verified 2026-10-16'), 'EUR/USD verified from the preset (real MT5 screenshot)');
+  ok((await page.textContent('#mt5Badge')).includes('MT5 verified 2026-10-16'), 'EUR/USD verified from the preset (real MT5 screenshot)');
 
   await page.selectOption('#inst', 'US100 (NDX)');
-  ok((await page.textContent('#cvHint')).includes('MT5 verified 2026-10-16'), 'US100 verified from the preset');
+  ok((await page.textContent('#mt5Badge')).includes('MT5 verified 2026-10-16'), 'US100 verified from the preset');
 
   // Local check path on an instrument not verified in code (GBP/USD, FX lot 100 000).
   await page.selectOption('#inst', 'GBP/USD');
   await page.fill('#szEntry', '1.30000'); await page.fill('#szSL', '1.29800');
-  ok(!(await page.textContent('#cvHint')).includes('MT5 verified'), 'GBP/USD not verified before the check');
+  ok(!(await page.textContent('#mt5Badge')).includes('MT5 verified'), 'GBP/USD not verified before the check');
   ok(!(await page.isVisible('#mt5Wrap')), 'MT5 check collapsed by default');
   await page.click('#mt5Toggle');
   await page.fill('#mt5Cs', '100 000 GBP');
   await page.fill('#mt5Ccy', 'usd');
   eq(await page.inputValue('#mt5Ccy'), 'USD', 'profit currency is upper-cased');
   ok((await page.textContent('#mt5Out')).includes('Matches MT5'), 'GBP/USD contract size 100 000 / USD ⇒ matches');
-  ok((await page.textContent('#cvHint')).includes('MT5 verified'), 'GBP/USD hint shows MT5 verified');
+  ok((await page.textContent('#mt5Badge')).includes('MT5 verified'), 'GBP/USD hint shows MT5 verified');
   await page.reload();
-  ok((await page.textContent('#cvHint')).includes('MT5 verified'), 'verified mark survives reload');
+  ok((await page.textContent('#mt5Badge')).includes('MT5 verified'), 'verified mark survives reload');
 
   // Stale inputs must not verify the next instrument.
   await page.click('#mt5Toggle');
   await page.fill('#mt5Cs', '1');
   await page.selectOption('#inst', 'AUD/USD');
   eq(await page.inputValue('#mt5Cs'), '', 'instrument change clears MT5 contract size');
-  ok(!(await page.textContent('#cvHint')).includes('MT5 verified'), 'AUD/USD not verified by stale inputs');
+  ok(!(await page.textContent('#mt5Badge')).includes('MT5 verified'), 'AUD/USD not verified by stale inputs');
 
   // Mismatch path: XAU preset 100 oz, MT5 says 10.
   await page.selectOption('#inst', 'XAU/USD');
   await page.fill('#mt5Cs', '10');
+  ok(!(await page.textContent('#mt5Out')).includes('MT5 10'), 'mismatch not shown while still typing');
+  await page.waitForFunction(() => document.getElementById('mt5Out').textContent.includes('MT5 10'));
   const out = await page.textContent('#mt5Out');
   ok(out.includes('MT5 10') && out.includes('QuickLog 100'), 'XAU contract size mismatch is spelled out');
   await page.click('#mt5Use');
@@ -261,6 +263,7 @@ const SHEET_BASELINE = '\t16/10/2026 10:30\tEURUSD\t\t1.08500\t\t1.08300\t1.0890
   await page.selectOption('#inst', 'USD/JPY');
   await page.fill('#mt5Cs', '100000');
   await page.fill('#mt5Ccy', 'USD');
+  await page.locator('#mt5Ccy').blur();
   const fx = await page.textContent('#mt5Out');
   ok(fx.includes('Profit currency') && fx.includes('QuickLog JPY'), 'USD/JPY profit currency mismatch flagged');
   eq(await page.locator('#mt5Use').count(), 0, 'no "Use MT5 value" for FX pairs');
@@ -390,6 +393,18 @@ const SHEET_BASELINE = '\t16/10/2026 10:30\tEURUSD\t\t1.08500\t\t1.08300\t1.0890
   eq(await page.inputValue('#szSplitPct'), '60', 'Split % survives reload');
   const s60 = await page.locator('#szSplit .sz-ord').evaluateAll((els) => els.map((e) => e.dataset.line));
   ok(s60[0].includes(' 0.50 lots') && s60[1].includes(' 0.33 lots'), '60 % of 0.83 ⇒ 0.50 / 0.33 (remainder on order 1)');
+
+  // Partial at (R): 1.5R moves TP1, persists, and lands in the management text.
+  eq(await page.inputValue('#szSplitR'), '2', 'Partial at (R) defaults to 2');
+  await page.fill('#szSplitR', '1.5');
+  const r15 = await page.locator('#szSplit .sz-ord').evaluateAll((els) => els.map((e) => e.dataset.line));
+  ok(r15[0].endsWith('TP 1.08950'), 'partial at 1.5R ⇒ TP1 1.08950');
+  ok((await szText(page)).includes('TP1 AT 1.5R') || (await szText(page)).toLowerCase().includes('tp1 at 1.5r'), 'order 1 labelled TP1 at 1.5R');
+  await page.reload();
+  eq(await page.inputValue('#szSplitR'), '1.5', 'Partial at (R) survives reload');
+  await page.fill('#szSplitR', '0');
+  ok((await page.textContent('#szSplitWarn')).includes('Partial at R must be above 0'), 'R 0 ⇒ warning');
+  await page.fill('#szSplitR', '2');
 
   // Send to Trade Log.
   await page.fill('#szSplitPct', '50');

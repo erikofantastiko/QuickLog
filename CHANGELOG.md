@@ -2,6 +2,21 @@
 
 Version = `APP_VERSION` in `app.js` (also shown in the footer and used as the service-worker cache name).
 
+## 1.3.0 — 2026-12-01
+
+### Added
+- Partial split: new field "Partial at (R)" (default 2) next to "Partial size %" (was "Split %").
+  TP1 follows the configured R; invalid R (≤ 0) ⇒ warning and a single order. Trade Management text
+  carries the configured % and R (e.g. `Split 30/70: TP1 1.5R, TP2 target, BE at 1R`).
+
+### Fixed
+- MT5 check no longer makes the page jump: the "✓ MT5 verified" mark moved from the Contract Value
+  label (where it wrapped the label to a second line) next to the MT5 check button; the three input
+  fields line up even when "Contract size" wraps; a mismatch shows after a short pause (or when the
+  field is left) instead of flashing on every keystroke.
+- Partial split: soft hints (no TP, target at or below the partial R) sit below the order rows, so
+  the rows stay in place when a hint appears.
+
 ## 1.2.0 — 2026-12-01
 
 ### Added
