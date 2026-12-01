@@ -346,6 +346,59 @@ const SHEET_BASELINE = '\t16/10/2026 10:30\tEURUSD\t\t1.08500\t\t1.08300\t1.0890
   eq(bad.length, 0, 'no German string literals in app.js' + (bad.length ? ` (${bad.slice(0, 3).join(', ')})` : ''));
 }
 
+// 7. Partial split: default on, two order lines with own Copy buttons, total unchanged,
+//    too-small warning, toggle persists, Send to Trade Log = total volume + management text.
+{
+  kraken = {};
+  const { ctx, page } = await newPage();
+  await page.goto(BASE);
+  await setSizer(page, { inst: 'EUR/USD', risk: '0.25', entry: '1.085', sl: '1.082', tp: '1.095' });
+  eq(await page.getAttribute('#splitTwo', 'aria-pressed'), 'true', 'Split for partials is on by default');
+  eq(await page.inputValue('#szSplitPct'), '50', 'Split % defaults to 50');
+  eq(await vol(page), '0.83', 'total stays 0.83 with the split on');
+  const ord = await page.locator('#szSplit .sz-ord').evaluateAll((els) => els.map((e) => e.dataset.line));
+  eq(ord.length, 2, 'two order lines');
+  eq(ord[0], 'Order 1 · BUY 0.42 lots · Entry 1.08500 · SL 1.08200 · TP 1.09100', 'order 1: 0.42, TP1 at 2R, 5 digits');
+  eq(ord[1], 'Order 2 · BUY 0.41 lots · Entry 1.08500 · SL 1.08200 · TP 1.09500', 'order 2: 0.41, TP2 = target');
+  eq(await page.locator('#szSplit [data-act="copyorder"]').count(), 2, 'one Copy button per order');
+  await page.locator('#szSplit [data-act="copyorder"]').nth(1).click();
+  eq(await page.evaluate(() => window.__copied), ord[1], 'Copy on order 2 copies exactly its line');
+
+  // Short + JPY digits.
+  await setSizer(page, { inst: 'USD/JPY', risk: '0.25', entry: '150', sl: '151', tp: '146' });
+  const jp = await page.locator('#szSplit .sz-ord').evaluateAll((els) => els.map((e) => e.dataset.line));
+  ok(jp[0].includes('SELL') && jp[0].includes('TP 148.000') && jp[0].includes('SL 151.000'), 'short TP1 = 148.000 (3 digits)');
+
+  // Too small: 2 × min lot not reached.
+  await setSizer(page, { inst: 'US100 (NDX)', risk: '0.25', entry: '20150', sl: '17650', tp: '' });
+  await page.selectOption('#accPreset', '10000');
+  eq(await vol(page), '0.01', 'US100 10k, 0.25 %, 2500-pt stop ⇒ 0.01 lots');
+  ok(await page.isVisible('#szSplitWarn'), 'split-not-possible warning shown');
+  ok((await page.textContent('#szSplitWarn')).includes('one order without partials'), 'warning text');
+  eq(await page.locator('#szSplit .sz-ord').count(), 1, 'only one order line when the split is not possible');
+
+  // Toggle off + persistence.
+  await setSizer(page, { inst: 'EUR/USD', risk: '0.25', entry: '1.085', sl: '1.082', tp: '1.095' });
+  await page.click('#splitOne');
+  eq(await page.locator('#szSplit').count(), 0, 'One order hides the split');
+  ok(!(await page.isVisible('#szSplitPct')), 'Split % hidden when off');
+  await page.reload();
+  eq(await page.locator('#szSplit').count(), 0, 'split off survives reload');
+  await page.click('#splitTwo');
+  await page.fill('#szSplitPct', '60');
+  await page.reload();
+  eq(await page.inputValue('#szSplitPct'), '60', 'Split % survives reload');
+  const s60 = await page.locator('#szSplit .sz-ord').evaluateAll((els) => els.map((e) => e.dataset.line));
+  ok(s60[0].includes(' 0.50 lots') && s60[1].includes(' 0.33 lots'), '60 % of 0.83 ⇒ 0.50 / 0.33 (remainder on order 1)');
+
+  // Send to Trade Log.
+  await page.fill('#szSplitPct', '50');
+  await page.click('#toLogBtn');
+  eq(await page.inputValue('#vol'), '0.83', 'Trade Log gets the total volume');
+  eq(await page.inputValue('#mgmt'), 'Split 50/50: TP1 2R, TP2 target, BE at 1R', 'Trade Management prefilled');
+  await ctx.close();
+}
+
 /* =================== SUMMARY =================== */
 
 await browser.close();

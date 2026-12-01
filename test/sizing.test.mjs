@@ -130,6 +130,14 @@ const pieces = [
   extractFn('priceDecimals'),
   extractFn('rTargets'),
   extractFn('twoStopPlan'),
+  // Partial split (two MT5 orders). splitMgmtText runs inside sendToLog.
+  extractVarScalar('SPLIT_TP1_R'),
+  extractVarScalar('SPLIT_MGMT_PREFIX'),
+  extractFn('splitPlan'),
+  extractFn('splitPct'),
+  extractFn('splitMgmtText'),
+  extractFn('priceDigits'),
+  extractFn('orderLine'),
   extractFn('parseSpecNum'),
   extractFn('presetSpec'),
   extractFn('mt5SpecCheck')
@@ -161,7 +169,7 @@ const factory = new Function('$', 'fields', 'state', 'window', 'calls', `
   function copyText(t){ calls.push({ copied: t }); }
   ${pieces.join('\n')}
 return { PRESETS, FX_LOT, ACCOUNT_CCY, SHEET_COLUMNS, parseNum, contractValueFor, currentPreset, presetForAsset, bandFor, numOf, stepFor, roundVol, stepDecimals, getAccount, getSizerRisk, calcSize, sizeChecks, riskForVol, logRR, getLogRisk, maybeAutoDirection, TRADE_FIELDS, TRANSFER_FIELDS, sheetRisk, outsideBand, sendToLog, copyForSheet,
-           crossBase, R_MULTIPLES, priceDecimals, rTargets, twoStopPlan, parseSpecNum, presetSpec, mt5SpecCheck };
+           crossBase, R_MULTIPLES, priceDecimals, rTargets, twoStopPlan, SPLIT_TP1_R, splitPlan, splitPct, splitMgmtText, priceDigits, orderLine, parseSpecNum, presetSpec, mt5SpecCheck };
 `);
 const M = factory($, fields, state, win, calls);
 
@@ -636,6 +644,92 @@ ok(mc && !mc.ok && mc.issues[0].field === 'step', 'volume step 0.1 vs preset 0.0
 eq(M.mt5SpecCheck(EURUSD, '', 'USD', '0.01'), null, 'missing contract size ⇒ null');
 eq(M.mt5SpecCheck(EURUSD, '0', 'USD', ''), null, 'zero contract size ⇒ null');
 eq(M.presetSpec(EURGBP).ccy, 'GBP', 'presetSpec(EUR/GBP) profit currency GBP');
+
+/* =================== PARTIAL SPLIT (two MT5 orders) =================== */
+
+// 30. splitPlan: whole-step split, remainder → order 1, sum == total (never above).
+eq(M.SPLIT_TP1_R, 2, 'TP1 sits at 2R');
+let sp = M.splitPlan(1.085, 1.082, 0.83, 50, 0.01);
+ok(sp.ok, 'split 0.83 @ 50 % is possible');
+approx(sp.v1, 0.42, 1e-9, 'order 1 = 0.42 (rounding remainder goes to order 1)');
+approx(sp.v2, 0.41, 1e-9, 'order 2 = 0.41');
+approx(sp.tp1, 1.091, 1e-9, 'long TP1 = entry + 2 × dist = 1.09100');
+sp = M.splitPlan(1.085, 1.088, 0.83, 50, 0.01);
+approx(sp.tp1, 1.079, 1e-9, 'short TP1 = entry − 2 × dist = 1.07900');
+sp = M.splitPlan(150, 149, 0.37, 50, 0.01);
+approx(sp.tp1, 152, 1e-9, 'USD/JPY long TP1 = 152.000');
+sp = M.splitPlan(20150, 20100, 1.00, 70, 0.01);
+ok(sp.ok && Math.abs(sp.v1 - 0.70) < 1e-9 && Math.abs(sp.v2 - 0.30) < 1e-9, '70 % of 1.00 ⇒ 0.70 / 0.30');
+sp = M.splitPlan(20150, 20100, 0.10, 33, 0.01);
+ok(sp.ok && Math.abs(sp.v1 - 0.04) < 1e-9 && Math.abs(sp.v2 - 0.06) < 1e-9, '33 % of 0.10 ⇒ 0.04 / 0.06 (order 2 floored, remainder to order 1)');
+sp = M.splitPlan(2450, 2400, 2.5, 50, 0.001);
+ok(sp.ok && Math.abs(sp.v1 - 1.25) < 1e-9 && Math.abs(sp.v2 - 1.25) < 1e-9, 'coins step 0.001: 2.5 ⇒ 1.25 / 1.25');
+eq(M.splitPlan(1.085, 1.082, 0.01, 50, 0.01).reason, 'small', '0.01 lots (< 2 × min lot) ⇒ split not possible');
+ok(M.splitPlan(1.085, 1.082, 0.02, 50, 0.01).ok, '0.02 lots (= 2 × min lot) ⇒ 0.01 / 0.01');
+eq(M.splitPlan(1.085, 1.082, 0.50, 99, 0.01).reason, 'small', '99 % of 0.50 leaves order 2 at 0 ⇒ not possible');
+for (const bad of [0, 100, -5, 150, NaN]) eq(M.splitPlan(1.085, 1.082, 1, bad, 0.01).reason, 'pct', `split % ${bad} rejected`);
+//     Sweep: for every total and %, n1 + n2 == N, both ≥ 1 step, order 1 ≥ its exact share.
+let sweepOk = true;
+for (let n = 2; n <= 300; n++) for (const pct of [1, 10, 25, 33, 33.3, 50, 66.7, 75, 90, 99]) {
+  const v = n * 0.01, r = M.splitPlan(1.085, 1.082, v, pct, 0.01);
+  if (!r.ok) continue;
+  const n1 = Math.round(r.v1 / 0.01), n2 = Math.round(r.v2 / 0.01);
+  if (n1 + n2 !== n || n1 < 1 || n2 < 1 || n1 < Math.floor(n * pct / 100)) { sweepOk = false; console.error('sweep', n, pct, n1, n2); }
+}
+ok(sweepOk, 'split sweep 0.02–3.00 lots × 10 percentages: sum == total, remainder on order 1');
+
+// 31. Price digits per asset (MT5 quoting) + order line format.
+setFields({ brk: 'ftmo', inst: 'EUR/USD', szEntry: '1.085' });
+eq(M.priceDigits(), 5, 'EUR/USD prices in 5 digits');
+setFields({ brk: 'ftmo', inst: 'USD/JPY', szEntry: '150' });
+eq(M.priceDigits(), 3, 'USD/JPY prices in 3 digits');
+setFields({ brk: 'ftmo', inst: 'US100 (NDX)', szEntry: '20150' });
+eq(M.priceDigits(), 2, 'US100 prices in 2 digits');
+setFields({ brk: 'custom', inst: 'Custom', szEntry: '12.3456' });
+eq(M.priceDigits(), 4, 'Custom: digits as typed in Entry');
+eq(M.orderLine('Order 1', 'BUY', 0.42, 2, 'lots', 1.085, 1.082, 1.091, 5),
+  'Order 1 · BUY 0.42 lots · Entry 1.08500 · SL 1.08200 · TP 1.09100', 'order line format');
+eq(M.orderLine('Order 2', 'SELL', 0.41, 2, 'lots', 1.085, 1.088, NaN, 5).slice(-6), '· TP —', 'missing TP shows —');
+
+// 32. Split % field: empty = 50, otherwise parsed.
+setFields({ szSplitPct: '' }); eq(M.splitPct(), 50, 'empty Split % = 50');
+setFields({ szSplitPct: '66,7' }); approx(M.splitPct(), 66.7, 1e-9, "Split % '66,7' = 66.7");
+
+// 33. Gegenprobe: the split never touches the computed total. Documented verification trades
+//     (EUR/USD 0.8333 → 0.83, USD/JPY 0.375 → 0.37) give the same total with split on and off,
+//     and the two legs add up to exactly that total.
+state.splitOn = true;
+setFields({ brk: 'ftmo', inst: 'EUR/USD', accPreset: '100000', szRisk: '0.25', szEntry: '1.08500', szSL: '1.08200', szTP: '1.09500', cv: '100000', szSplitPct: '50' });
+let tot = M.roundVol(M.calcSize().vol);
+approx(tot, 0.83, 1e-9, 'EUR/USD total still 0.83 with split on');
+sp = M.splitPlan(1.085, 1.082, tot, 50, M.stepFor());
+approx(sp.v1 + sp.v2, tot, 1e-9, 'EUR/USD legs sum to the total');
+setFields({ brk: 'ftmo', inst: 'USD/JPY', accPreset: '100000', szRisk: '0.25', szEntry: '150.000', szSL: '149.000', szTP: '', cv: String(M.contractValueFor(USDJPY, '150')), szSplitPct: '50' });
+tot = M.roundVol(M.calcSize().vol);
+approx(tot, 0.37, 1e-9, 'USD/JPY total still 0.37 with split on');
+sp = M.splitPlan(150, 149, tot, 50, M.stepFor());
+ok(sp.ok && Math.abs(sp.v1 - 0.19) < 1e-9 && Math.abs(sp.v2 - 0.18) < 1e-9, 'USD/JPY 0.37 ⇒ 0.19 / 0.18');
+
+// 34. sendToLog with split on: total volume in the log, Trade Management prefilled.
+setFields({ ...sizerShort, szSplitPct: '50' }); win.confirmAsked = 0; M.sendToLog();
+eq(fields.vol, '0.83', 'split on: log still gets the TOTAL volume 0.83');
+eq(fields.mgmt, 'Split 50/50: TP1 2R, TP2 target, BE at 1R', 'Trade Management prefilled with the split plan');
+eq(win.confirmAsked, 0, 'no confirm for our own split text alone');
+M.sendToLog();
+eq(win.confirmAsked, 0, 'repeat transfer: our own split text is not a leftover');
+setFields({ ...sizerShort, szSplitPct: '60', mgmt: 'Split 50/50: TP1 2R, TP2 target, BE at 1R' }); M.sendToLog();
+eq(fields.mgmt, 'Split 60/40: TP1 2R, TP2 target, BE at 1R', 'our old split text is refreshed');
+setFields({ ...sizerShort, mgmt: 'my own plan' }); win.confirmAnswer = false; M.sendToLog();
+eq(fields.mgmt, 'my own plan', 'user-typed Trade Management is never overwritten');
+win.confirmAnswer = true;
+state.splitOn = false;
+setFields({ ...sizerShort, mgmt: 'Split 50/50: TP1 2R, TP2 target, BE at 1R' }); M.sendToLog();
+eq(fields.mgmt, '', 'split off: our old split text is cleared');
+eq(fields.vol, '0.83', 'split off: same total volume');
+state.splitOn = true;
+setFields({ ...sizerShort, accPreset: '1000', szRisk: '0.25', mgmt: '' }); M.sendToLog();
+eq(fields.vol + '|' + fields.mgmt, '0.00|', 'too small to split ⇒ no split text');
+state.splitOn = false;
 
 /* =================== SUMMARY =================== */
 

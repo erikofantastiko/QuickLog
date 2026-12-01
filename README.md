@@ -51,6 +51,34 @@ The sizer flags, without changing the size:
 - **SL closer than 0.02 % of entry** — typical of a mistyped level that would size 10× too large.
 - TP on the wrong side, R:R below 1, below minimum step (as before).
 
+## Partial Split
+
+For taking partials with two MT5 orders instead of closing manually (FTMO, hedging account):
+order 1 and order 2 share the same Entry and SL, order 1 takes profit at 2R, order 2 at the
+entered Take Profit.
+
+- Switch **Partials: One order | Split for partials** below Stops (default: split on, remembered).
+  **Split %** = share of order 1 (default 50, remembered).
+- The total size is computed exactly as before (`vol = riskAmt / (dist × cv)`, floored to the
+  volume step). The split only divides that total, in whole steps: order 2 = floor(total × (100 − Split %)),
+  order 1 = the rest, so the rounding remainder goes to order 1 and both together are always exactly
+  the total, never more. Example EUR/USD 0.83 lots at 50 % ⇒ 0.42 + 0.41.
+- **TP1** = Entry ± 2 × |Entry − SL| (above entry for a long, below for a short). **TP2** = Take Profit.
+  Prices use the instrument's MT5 digits (FX 5, JPY pairs 3, indices / XAU / BTC / ETH 2, XAG 3;
+  instruments without a preset digit count use the decimals typed in Entry). Without a valid TP,
+  order 2 shows "—".
+- Each order has its own **Copy** button; it copies one line, e.g.
+  `Order 1 · BUY 0.42 lots · Entry 1.08500 · SL 1.08200 · TP 1.09100`.
+- Below 2 × minimum lot (FTMO: 2 × 0.01) or with a Split % that leaves one order at 0, the sizer warns
+  "Split not possible … one order without partials" and shows a single order with the total size.
+- If the target is at or below 2R, a soft warning says TP1 sits beyond the final target.
+- **Send to Trade Log** still transfers the total volume (and its real Risk $). Trade Management is
+  filled with `Split 50/50: TP1 2R, TP2 target, BE at 1R` (with the actual Split %), but only if the
+  field is empty or holds an earlier split text; your own text is never overwritten. With the split
+  off, an earlier split text is cleared. The sheet column order is unchanged.
+- Risk: both orders together risk exactly what the single order would. Moving the SL to break-even
+  at 1R is a manual step in MT5; the text in Trade Management is only the reminder.
+
 ## Hosting
 
 Drop the whole folder (`index.html`, `app.js`, `styles.css`, `manifest.webmanifest`, `sw.js`,

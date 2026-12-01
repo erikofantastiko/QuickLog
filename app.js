@@ -11,7 +11,7 @@ var $ = function(id){ return document.getElementById(id); };
 
 // Release version. Shown in the footer and passed to the service worker as
 // './sw.js?v=…' — bumping it here is the ONE place that rolls the offline cache.
-var APP_VERSION = '1.1.2';
+var APP_VERSION = '1.2.0';
 
 /* ---------- Constants ---------- */
 
@@ -20,30 +20,33 @@ var APP_VERSION = '1.1.2';
 // For FX, base/quote drive the cv rule (see contractValueFor): quote===ACCOUNT_CCY → cv is
 // the static notional (exact); otherwise cv = FX_LOT/entry — exact when base===ACCOUNT_CCY
 // (USD is the base, e.g. USD/JPY, USD/CAD), a flagged cross-rate approximation otherwise.
+// dp = price digits as MT5 quotes the symbol (FX 5, JPY 3, indices/XAU/BTC/ETH 2, XAG 3).
+// ASSUMPTION (standard FTMO MT5 quoting, not screenshot-verified); display only, used for
+// the partial-split prices. Presets without dp fall back to the decimals typed in Entry.
 var PRESETS = {
   ftmo:[
     // mt5: FTMO MT5 screenshot 2026-10-16 — EURUSD Kontraktgröße 100 000 EUR, Profit USD, step 0.01, max 50.
-    {s:'EUR/USD',base:'EUR',quote:'USD',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units',max:50,band:[0.5,2],maxLev:100,tv:'OANDA:EURUSD',mt5:'2026-10-16'},
-    {s:'GBP/USD',base:'GBP',quote:'USD',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units',band:[0.6,2.5],maxLev:100,tv:'OANDA:GBPUSD'},
-    {s:'USD/JPY',base:'USD',quote:'JPY',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units (÷ JPY price)',band:[50,300],maxLev:100,tv:'OANDA:USDJPY'},
-    {s:'EUR/JPY',base:'EUR',quote:'JPY',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units (÷ JPY price)',band:[50,300],maxLev:100,tv:'OANDA:EURJPY'},
-    {s:'GBP/JPY',base:'GBP',quote:'JPY',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units (÷ JPY price)',band:[80,400],maxLev:100,tv:'OANDA:GBPJPY'},
-    {s:'EUR/GBP',base:'EUR',quote:'GBP',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units',band:[0.5,1.5],maxLev:100,tv:'OANDA:EURGBP'},
-    {s:'AUD/USD',base:'AUD',quote:'USD',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units',band:[0.3,1.5],maxLev:100,tv:'OANDA:AUDUSD'},
-    {s:'USD/CAD',base:'USD',quote:'CAD',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units (÷ CAD price)',band:[0.8,2],maxLev:100,tv:'OANDA:USDCAD'},
+    {s:'EUR/USD',dp:5,base:'EUR',quote:'USD',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units',max:50,band:[0.5,2],maxLev:100,tv:'OANDA:EURUSD',mt5:'2026-10-16'},
+    {s:'GBP/USD',dp:5,base:'GBP',quote:'USD',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units',band:[0.6,2.5],maxLev:100,tv:'OANDA:GBPUSD'},
+    {s:'USD/JPY',dp:3,base:'USD',quote:'JPY',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units (÷ JPY price)',band:[50,300],maxLev:100,tv:'OANDA:USDJPY'},
+    {s:'EUR/JPY',dp:3,base:'EUR',quote:'JPY',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units (÷ JPY price)',band:[50,300],maxLev:100,tv:'OANDA:EURJPY'},
+    {s:'GBP/JPY',dp:3,base:'GBP',quote:'JPY',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units (÷ JPY price)',band:[80,400],maxLev:100,tv:'OANDA:GBPJPY'},
+    {s:'EUR/GBP',dp:5,base:'EUR',quote:'GBP',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units',band:[0.5,1.5],maxLev:100,tv:'OANDA:EURGBP'},
+    {s:'AUD/USD',dp:5,base:'AUD',quote:'USD',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units',band:[0.3,1.5],maxLev:100,tv:'OANDA:AUDUSD'},
+    {s:'USD/CAD',dp:5,base:'USD',quote:'CAD',cv:100000,unit:'lots',step:0.01,hint:'1 lot = 100,000 units (÷ CAD price)',band:[0.8,2],maxLev:100,tv:'OANDA:USDCAD'},
     // mt5: FTMO MT5 screenshot 2026-10-16 — US100.cash Kontraktgröße 1, Profit USD, step 0.01, commission 0.
-    {s:'US100 (NDX)',cv:1,unit:'lots',step:0.01,max:1000,hint:'$1 / point / lot',band:[2000,100000],maxLev:50,tv:'OANDA:NAS100USD',mt5:'2026-10-16'},
+    {s:'US100 (NDX)',dp:2,cv:1,unit:'lots',step:0.01,max:1000,hint:'$1 / point / lot',band:[2000,100000],maxLev:50,tv:'OANDA:NAS100USD',mt5:'2026-10-16'},
     // mt5: FTMO MT5 screenshot 2026-10-16 — US500.cash Kontraktgröße 1, Profit USD, step 0.01, max 1000.
-    {s:'US500 (SPX)',cv:1,unit:'lots',step:0.01,max:1000,hint:'$1 / point / lot',band:[1000,30000],maxLev:50,tv:'OANDA:SPX500USD',mt5:'2026-10-16'},
+    {s:'US500 (SPX)',dp:2,cv:1,unit:'lots',step:0.01,max:1000,hint:'$1 / point / lot',band:[1000,30000],maxLev:50,tv:'OANDA:SPX500USD',mt5:'2026-10-16'},
     // mt5: FTMO MT5 screenshot 2026-10-16 — XAUUSD Kontraktgröße 100, Profit USD.
-    {s:'XAU/USD',cv:100,unit:'lots',step:0.01,hint:'1 lot = 100 oz → $100 / $1 move',band:[500,20000],maxLev:50,tv:'OANDA:XAUUSD',mt5:'2026-10-16'},
+    {s:'XAU/USD',dp:2,cv:100,unit:'lots',step:0.01,hint:'1 lot = 100 oz → $100 / $1 move',band:[500,20000],maxLev:50,tv:'OANDA:XAUUSD',mt5:'2026-10-16'},
     // mt5: FTMO MT5 screenshot 2026-10-16 — XAGUSD Kontraktgröße 5 000, Profit USD.
-    {s:'XAG/USD',cv:5000,unit:'lots',step:0.01,hint:'1 lot = 5000 oz → $5000 / $1 move',band:[5,500],maxLev:50,tv:'OANDA:XAGUSD',mt5:'2026-10-16'},
+    {s:'XAG/USD',dp:3,cv:5000,unit:'lots',step:0.01,hint:'1 lot = 5000 oz → $5000 / $1 move',band:[5,500],maxLev:50,tv:'OANDA:XAGUSD',mt5:'2026-10-16'},
     // mt5: FTMO MT5 screenshot 2026-10-16 — Kontraktgröße 1 (1 lot = 1 BTC), Profit USD. Max volume not captured.
-    {s:'BTC/USD',cv:1,unit:'lots',step:0.01,hint:'1 lot = 1 BTC → $1 / $1 move',band:[1000,10000000],maxLev:3.3,tv:'BITSTAMP:BTCUSD',mt5:'2026-10-16'},
+    {s:'BTC/USD',dp:2,cv:1,unit:'lots',step:0.01,hint:'1 lot = 1 BTC → $1 / $1 move',band:[1000,10000000],maxLev:3.3,tv:'BITSTAMP:BTCUSD',mt5:'2026-10-16'},
     // mt5: FTMO MT5 screenshot 2026-10-16 — Kontraktgröße 10 (NOT 1: 1 lot = 10 ETH), Profit USD, step 0.01,
     // max 5 lots, commission 0.0325 % per side. Was cv 1 before ⇒ sizes were 10× too large.
-    {s:'ETH/USD',cv:10,unit:'lots',step:0.01,max:5,hint:'1 lot = 10 ETH → $10 / $1 move',band:[100,100000],maxLev:3.3,tv:'BITSTAMP:ETHUSD',mt5:'2026-10-16'},
+    {s:'ETH/USD',dp:2,cv:10,unit:'lots',step:0.01,max:5,hint:'1 lot = 10 ETH → $10 / $1 move',band:[100,100000],maxLev:3.3,tv:'BITSTAMP:ETHUSD',mt5:'2026-10-16'},
     {s:'Custom…',cv:'',unit:'lots',step:0.01,hint:'enter contract value manually',tv:''}
   ],
   breakout:[
@@ -91,7 +94,7 @@ var STORAGE_KEY = 'quicklog';
 
 // Inputs/selects whose raw value is persisted verbatim.
 var PERSISTED_FIELDS = [
-  'brk','accPreset','accCustom','inst','szRisk','szRiskCustom','cv','szEntry','szSL','szTP','feedInput',
+  'brk','accPreset','accCustom','inst','szRisk','szRiskCustom','cv','szEntry','szSL','szTP','szSplitPct','feedInput',
   'btId','pl','ast','ses','rsk','rskCustom','ent','slo','tpr','vol','stp','nte',
   // Sheet extras (optional) — columns D/F/K/L/S/U/V/W.
   'shot','exi','rskUsd','pnl','res','mgmt','emo','fbk'
@@ -111,6 +114,7 @@ var state = {
   fxRates:{},         // cross-pair BASE→USD rates {EUR:{v,src:'kraken'|'manual',at}} — persisted
   fxStatus:{},        // per-base fetch status ('loading'|'error'|'') — session only
   verified:{},        // MT5 check results {'ftmo|US100 (NDX)':{cs,ccy,date}} — persisted
+  splitOn:true,       // Partial split: two MT5 orders (TP1 at 2R, TP2 at target) — on by default
   twoStopOpen:false,  // Yolo 2-stop plan on/off (Stops: Single | 2-Stop switch) — off by default
   rTargetsOpen:true,  // R-target table (1/2/3/5/10R) in the sizer result
   chartInterval:'1h', // LWC timeframe ('15m'|'1h'|'4h'|'1d'); maps to Kraken minutes / TD strings
@@ -459,7 +463,7 @@ function renderSize(){
     +'<div class="sz-cell"><div class="cpl">SL Distance</div><div class="cpv">'+r.dist.toFixed(5).replace(/0+$/,'').replace(/\.$/,'')+'</div></div>'
     +'<div class="sz-cell"><div class="cpl">Reward</div><div class="cpv">'+(r.rewardAmt?'$'+r.rewardAmt.toFixed(0):'—')+'</div></div>'
     +'</div>'+badWarn+warn
-    +(rv>0 ? sizerExtrasHtml(r, rv) : '');
+    +(rv>0 ? splitHtml(r, rv)+sizerExtrasHtml(r, rv) : '');
 }
 
 // Sizer inputs that hold text but don't parse (parseNum → NaN), as display
@@ -509,6 +513,111 @@ function twoStopPlan(e, s, vol, cv){
   return {s1:s1, v1:v1, loss1:l1, s2:s, v2:v2, loss2:l2, total:l1+l2, totalR: full>0 ? (l1+l2)/full : 0};
 }
 
+/* ---------- Partial split (two MT5 orders, same Entry/SL, different TP) ---------- */
+
+// Order 1 takes its TP at SPLIT_TP1_R, order 2 at the entered Take Profit.
+var SPLIT_TP1_R = 2;
+// Trade Management text the transfer writes; anything starting with the prefix
+// counts as our own text and may be replaced/cleared on the next transfer.
+var SPLIT_MGMT_PREFIX = 'Split ';
+
+// Split an already step-floored total volume into two orders. Pure.
+// Works in whole steps: n2 = floor(N × (100−pct)/100), n1 = N − n2, so the
+// rounding remainder lands on order 1 and n1 + n2 = N exactly ⇒ the sum never
+// exceeds the total. Minimum lot = one step (FTMO MT5: min volume = step 0.01).
+//   ok:false, reason 'small' → total < 2 × min lot (or one leg would be 0)
+//   ok:false, reason 'pct'   → split % not in (0, 100)
+function splitPlan(e, s, vol, pct, step){
+  var dist=Math.abs(e-s), dir = e>s ? 1 : -1;
+  var tp1=e+dir*SPLIT_TP1_R*dist;
+  var res={ok:false, reason:'', tp1: tp1>0 ? tp1 : null, v1:0, v2:0};
+  if(!(pct>0 && pct<100)){ res.reason='pct'; return res; }
+  var N=Math.round(vol/step+1e-9);
+  if(N<2){ res.reason='small'; return res; }
+  var n2=Math.floor(N*(100-pct)/100+1e-9), n1=N-n2;
+  if(n1<1 || n2<1){ res.reason='small'; return res; }
+  res.ok=true; res.v1=n1*step; res.v2=n2*step;
+  return res;
+}
+
+// Price digits for the current instrument: preset dp, else as typed in Entry.
+function priceDigits(){
+  var p=currentPreset();
+  return (p && p.dp>=0) ? p.dp : priceDecimals($('szEntry').value);
+}
+
+// Split % field; empty counts as the 50 default.
+function splitPct(){
+  var raw=$('szSplitPct').value.trim();
+  return raw==='' ? 50 : parseNum(raw);
+}
+
+// Trade Management text for the current sizer, or '' when no split applies.
+function splitMgmtText(rv){
+  if(!state.splitOn || !(rv>0)) return '';
+  var pl=splitPlan(numOf('szEntry'), numOf('szSL'), rv, splitPct(), stepFor());
+  if(!pl.ok) return '';
+  // Planned split as configured (50/50), not the step-rounded ratio (0.42/0.41 ≈ 51/49).
+  var pct=splitPct(), a=+pct.toFixed(2), b=+(100-pct).toFixed(2);
+  return SPLIT_MGMT_PREFIX+a+'/'+b+': TP1 '+SPLIT_TP1_R+'R, TP2 target, BE at 1R';
+}
+
+// One copyable order line, e.g. "Order 1 · BUY 0.42 lots · Entry 1.08500 · SL 1.08200 · TP 1.09100".
+function orderLine(label, side, vol, vd, unit, e, s, tp, pd){
+  return label+' · '+side+' '+vol.toFixed(vd)+' '+unit+' · Entry '+e.toFixed(pd)+' · SL '+s.toFixed(pd)
+    +' · TP '+(tp==null||isNaN(tp) ? '—' : tp.toFixed(pd));
+}
+
+function splitHtml(r, rv){
+  if(!state.splitOn) return '';
+  var p=currentPreset(), unit=p?p.unit:'lots';
+  var e=numOf('szEntry'), s=numOf('szSL'), t=numOf('szTP');
+  var pd=priceDigits(), vd=stepDecimals(), side = e>s ? 'BUY' : 'SELL';
+  var pct=splitPct(), pl=splitPlan(e, s, rv, pct, stepFor());
+  var tp2 = (!isNaN(t) && !r.tpWrongSide && t!==e) ? t : NaN;
+  var orders=[], h='<div class="sz-x"><div class="sz-xt" style="cursor:default">Partial split</div>';
+  if(pl.ok){
+    orders.push({name:'Order 1', tag:'TP1 at '+SPLIT_TP1_R+'R', vol:pl.v1, tp:pl.tp1});
+    orders.push({name:'Order 2', tag:'TP2 at target', vol:pl.v2, tp:tp2});
+    if(isNaN(tp2)) h+='<div class="sz-warn soft">No valid Take Profit — order 2 has no TP yet</div>';
+    else if(r.rr!=null && r.rr<=SPLIT_TP1_R) h+='<div class="sz-warn soft">Target is at or below '+SPLIT_TP1_R+'R — TP1 sits beyond the final target</div>';
+  } else {
+    h+='<div class="sz-warn" id="szSplitWarn">'+(pl.reason==='pct'
+      ? 'Split % must be between 1 and 99 — one order without partials'
+      : 'Split not possible (needs at least 2 × min lot '+stepFor()+') — one order without partials')+'</div>';
+    orders.push({name:'Order', tag:'no partials', vol:rv, tp:tp2});
+  }
+  function px(v){ return (v==null||isNaN(v)) ? '—' : v.toFixed(pd); }
+  h+='<div id="szSplit">';
+  orders.forEach(function(o, i){
+    var line=orderLine(o.name, side, o.vol, vd, unit, e, s, o.tp, pd);
+    h+='<div class="sz-ord" data-line="'+esc(line)+'">'
+      +'<div class="sz-ord-h"><span class="sz-ord-t">'+esc(o.name)+' · '+side+' · '+esc(o.tag)+'</span>'
+      +'<button class="bt sz-ord-c" type="button" data-act="copyorder" data-line="'+esc(line)+'" aria-label="Copy order '+(i+1)+'">Copy</button></div>'
+      +'<div class="sz-ord-g">'
+      +'<div><div class="cpl">'+esc(unit)+'</div><div class="cpv">'+o.vol.toFixed(vd)+'</div></div>'
+      +'<div><div class="cpl">Entry</div><div class="cpv">'+px(e)+'</div></div>'
+      +'<div><div class="cpl">SL</div><div class="cpv">'+px(s)+'</div></div>'
+      +'<div><div class="cpl">TP</div><div class="cpv">'+px(o.tp)+'</div></div>'
+      +'</div></div>';
+  });
+  return h+'</div></div>';
+}
+
+// Split switch (One order | Split for partials). Persisted, default on.
+function setSplitMode(on){
+  state.splitOn=!!on;
+  applySplitMode();
+  update();
+}
+function applySplitMode(){
+  var a=$('splitOne'), b=$('splitTwo'), w=$('splitPctWrap');
+  if(!a||!b) return;
+  a.className='mb'+(state.splitOn?'':' on'); a.setAttribute('aria-pressed', state.splitOn?'false':'true');
+  b.className='mb'+(state.splitOn?' on':''); b.setAttribute('aria-pressed', state.splitOn?'true':'false');
+  if(w) w.style.display=state.splitOn?'block':'none';
+}
+
 function sizerExtrasHtml(r, rv){
   var e=numOf('szEntry'), s=numOf('szSL'), cv=numOf('cv');
   var pd=priceDecimals($('szEntry').value), vd=stepDecimals();
@@ -555,6 +664,7 @@ function onSzOutClick(ev){
   var b=ev.target.closest ? ev.target.closest('[data-act]') : null;
   if(!b) return;
   var a=b.getAttribute('data-act');
+  if(a==='copyorder'){ copyText(b.getAttribute('data-line')); return; }
   if(a==='rtargets') state.rTargetsOpen=!state.rTargetsOpen;
   else return;
   update();
@@ -875,7 +985,11 @@ function sendToLog(){
   // Trade fields the transfer doesn't overwrite (note, sheet extras). Filled ones
   // belong to the previous trade — offer to clear them so they can't ride into
   // this trade's sheet row. Cancel keeps them (e.g. re-sizing the same trade).
-  var leftovers=TRADE_FIELDS.filter(function(id){ return TRANSFER_FIELDS.indexOf(id)<0 && $(id) && $(id).value!==''; });
+  // Our own split text in Trade Management is not a leftover (it gets refreshed below).
+  var leftovers=TRADE_FIELDS.filter(function(id){
+    return TRANSFER_FIELDS.indexOf(id)<0 && $(id) && $(id).value!==''
+      && !(id==='mgmt' && $(id).value.indexOf(SPLIT_MGMT_PREFIX)===0);
+  });
   if(leftovers.length && window.confirm('The log still holds note / sheet extras from the previous trade. Clear them for this new trade?')){
     leftovers.forEach(function(id){ $(id).value=''; });
   }
@@ -895,6 +1009,13 @@ function sendToLog(){
   var rv = r ? roundVol(r.vol) : 0;
   $('vol').value    = r ? rv.toFixed(stepDecimals()) : '';
   $('rskUsd').value = (r && rv>0) ? riskForVol(rv, r.dist, numOf('cv')).toFixed(2) : '';
+  // Partial split: total volume stays in the log (above); Trade Management gets the
+  // split plan unless the user typed their own text there. Our own old text is
+  // replaced, or cleared when no split applies to this trade.
+  var mg=splitMgmtText(rv), cur=$('mgmt').value;
+  var ours = cur.indexOf(SPLIT_MGMT_PREFIX)===0;
+  if(mg){ if(cur==='' || ours) $('mgmt').value=mg; }
+  else if(ours) $('mgmt').value='';
   // A transfer is a new trade: drop any Long/Short pin from the previous one and
   // derive the direction from the transferred Entry/SL (fields were set without
   // input events, so the auto-detect would otherwise never run).
@@ -1455,7 +1576,7 @@ function saveState(){
         cvManual:state.cvManual, dirManual:state.dirManual,
         chartInterval:state.chartInterval,
         fxRates:state.fxRates, verified:state.verified,
-        twoStopOpen:state.twoStopOpen, rTargetsOpen:state.rTargetsOpen
+        twoStopOpen:state.twoStopOpen, rTargetsOpen:state.rTargetsOpen, splitOn:state.splitOn
       }
     }));
   }catch(e){ /* storage unavailable / quota — non-fatal */ }
@@ -1489,6 +1610,8 @@ function loadState(){
   if(s.verified && typeof s.verified==='object') state.verified=s.verified;
   if(s.twoStopOpen!=null) state.twoStopOpen=!!s.twoStopOpen;
   applyStopMode();
+  if(s.splitOn!=null) state.splitOn=!!s.splitOn;
+  applySplitMode();
   if(s.rTargetsOpen!=null) state.rTargetsOpen=!!s.rTargetsOpen;
   if(s.feedOverride!=null) state.feedOverride=s.feedOverride;
   // Restore the LWC timeframe BEFORE the chartOpen renderChart() below so the
@@ -1537,6 +1660,9 @@ function bind(){
   on('szOut','click',onSzOutClick);
   on('stopSingle','click',function(){ setStopMode(false); });
   on('stopTwo','click',function(){ setStopMode(true); });
+  on('splitOne','click',function(){ setSplitMode(false); });
+  on('splitTwo','click',function(){ setSplitMode(true); });
+  on('szSplitPct','input',update);
   on('mt5Toggle','click',toggleMt5);
   on('mt5Cs','input',renderMt5);
   on('mt5Ccy','input',function(){ this.value=this.value.toUpperCase(); renderMt5(); });
