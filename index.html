@@ -119,6 +119,19 @@
     </div>
   </div>
 
+  <div class="fi">
+    <label>Partials <span style="text-transform:none;letter-spacing:0;color:var(--tx3)">(two orders, same Entry/SL: TP1 at 2R, TP2 at target)</span></label>
+    <div class="mr" style="margin-bottom:0" role="group" aria-label="Partial split">
+      <button class="mb" id="splitOne" type="button" aria-pressed="false">One order</button>
+      <button class="mb on" id="splitTwo" type="button" aria-pressed="true">Split for partials</button>
+    </div>
+  </div>
+
+  <div class="fi" id="splitPctWrap">
+    <label for="szSplitPct">Split % <span style="text-transform:none;letter-spacing:0;color:var(--tx3)">(share of order 1 · TP1 at 2R)</span></label>
+    <input type="text" inputmode="decimal" id="szSplitPct" value="50" placeholder="50" style="font-family:var(--mn)">
+  </div>
+
   <div class="sl">Result</div>
   <div class="sz-out" id="szOut"></div>
 

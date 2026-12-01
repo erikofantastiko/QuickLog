@@ -2,6 +2,21 @@
 
 Version = `APP_VERSION` in `app.js` (also shown in the footer and used as the service-worker cache name).
 
+## 1.2.0 — 2026-12-01
+
+### Added
+- Partial split in the Position Sizer: switch "One order | Split for partials" (default on) and
+  "Split %" (default 50). The total size is split into two MT5 orders in whole volume steps
+  (rounding remainder to order 1, sum = total). Order 1 TP at 2R (auto, long/short aware), order 2
+  TP at the entered target, prices in the instrument's MT5 digits. Each order has its own Copy button.
+  Below 2 × min lot: warning and a single order.
+- Send to Trade Log keeps the total volume and prefills Trade Management with the split plan
+  (only if empty or an earlier split text).
+- Presets carry `dp` (MT5 price digits) for display.
+
+### Unchanged
+- Sizing formula and total size, sheet column order / Copy for Sheet output.
+
 ## 1.1.2 — 2026-10-16
 
 ### Changed
