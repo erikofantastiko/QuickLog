@@ -78,7 +78,9 @@ Webseite. Kein Backend. Gehostet auf GitHub Pages.
   2-Stop“ unter Take Profit (`state.twoStopOpen`, persistiert, **Default Single**). MT5-Abgleich:
   Kontraktgröße / Profit-Währung / Volumenschritt (das zeigt die MT5-iOS-App; Tick size/value nicht)
   gegen `presetSpec` (FX: `FX_LOT` + quote, sonst `preset.cv` + USD). Treffer ⇒ `state.verified[brk|inst]`,
-  gilt nur solange Contract size + Währung des Presets gleich bleiben. `preset.mt5` = im Code
+  gilt nur solange Contract size + Währung des Presets gleich bleiben. Haken steht in `#mt5Badge`
+  neben dem MT5-check-Button (nicht im cv-Label, das sprang sonst); Mismatch erst nach 700 ms Pause
+  oder Blur (`onMt5Input`/`onMt5Change`), Treffer sofort. `preset.mt5` = im Code
   verifiziert (2026-10-16: EUR/USD, US100, ETH/USD per Screenshot).
   Sheet-Export, `SHEET_COLUMNS` und Karten bleiben davon unberührt.
 - **Partial Split (seit 1.2.0, nur Anzeige + Mgmt-Text):** Schalter „One order | Split for partials“
@@ -107,7 +109,7 @@ Webseite. Kein Backend. Gehostet auf GitHub Pages.
   Formeln/Werte direkt aus dem Quelltext (kein hartkodiertes Replikat) → regrediert bei gebrochener Mathematik.
   Quelle ist seit dem PWA-Split `app.js` (nicht mehr `index.html`). Bei `const`/Arrow bricht die
   Extraktion laut (Testfehler, nie still grün).
-- Browser: `node test/ui.test.mjs` — 101 Checks, Playwright + Chromium headless (global `playwright`
+- Browser: `node test/ui.test.mjs` — 102 Checks, Playwright + Chromium headless (global `playwright`
   nötig, fehlt es ⇒ Exit 1). Eigener Static-Server, Kraken per `page.route` gemockt, alles andere
   Externe geblockt. Prüft Cross-Sizing, Kraken-Ausfall ⇒ kein Ergebnis, manuellen Kurs + Reload,
   R-Ziele, 2-Stop-Schalter (Default Single, an/aus, Persistenz), MT5-Abgleich, UI durchgehend Englisch (kein deutscher Text sichtbar oder als String in `app.js`) und „Copy for Sheet“

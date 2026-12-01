@@ -294,8 +294,10 @@ function syncContractValue(){
   } else {
     hintEl.textContent='('+p.hint+')';
   }
-  var v=verifiedFor(p);
-  if(v && !state.cvManual) hintEl.textContent=hintEl.textContent.replace(/\)$/,' · ✓ MT5 verified '+v.date+')');
+  // Verified mark sits next to the MT5 check button (fixed-height row), not in the
+  // label: appending it there wrapped the label and made everything below jump.
+  var v=verifiedFor(p), badge=$('mt5Badge');
+  if(badge) badge.textContent = (v && !state.cvManual) ? '✓ MT5 verified '+v.date : '';
 }
 
 // Show/fill the BASE→USD rate field for cross pairs; hidden otherwise.
@@ -586,12 +588,13 @@ function splitHtml(r, rv){
   var pd=priceDigits(), vd=stepDecimals(), side = e>s ? 'BUY' : 'SELL';
   var pct=splitPct(), pl=splitPlan(e, s, rv, pct, stepFor(), splitR()), rs=isNaN(pl.r) ? '' : String(+pl.r.toFixed(2));
   var tp2 = (!isNaN(t) && !r.tpWrongSide && t!==e) ? t : NaN;
-  var orders=[], h='<div class="sz-x"><div class="sz-xt" style="cursor:default">Partial split</div>';
+  // Soft hints go BELOW the order rows, so the rows don't jump when a hint appears.
+  var orders=[], hint='', h='<div class="sz-x"><div class="sz-xt" style="cursor:default">Partial split</div>';
   if(pl.ok){
     orders.push({name:'Order 1', tag:'TP1 at '+rs+'R', vol:pl.v1, tp:pl.tp1});
     orders.push({name:'Order 2', tag:'TP2 at target', vol:pl.v2, tp:tp2});
-    if(isNaN(tp2)) h+='<div class="sz-warn soft">No valid Take Profit — order 2 has no TP yet</div>';
-    else if(r.rr!=null && r.rr<=pl.r) h+='<div class="sz-warn soft">Target is at or below '+rs+'R — TP1 sits beyond the final target</div>';
+    if(isNaN(tp2)) hint='<div class="sz-warn soft">No valid Take Profit — order 2 has no TP yet</div>';
+    else if(r.rr!=null && r.rr<=pl.r) hint='<div class="sz-warn soft">Target is at or below '+rs+'R — TP1 sits beyond the final target</div>';
   } else {
     h+='<div class="sz-warn" id="szSplitWarn">'+(pl.reason==='r'
       ? 'Partial at R must be above 0 — one order without partials'
@@ -614,7 +617,7 @@ function splitHtml(r, rv){
       +'<div><div class="cpl">TP</div><div class="cpv">'+px(o.tp)+'</div></div>'
       +'</div></div>';
   });
-  return h+'</div></div>';
+  return h+'</div>'+hint+'</div>';
 }
 
 // Split switch (One order | Split for partials). Persisted, default on.
@@ -733,6 +736,23 @@ function toggleMt5(){
 }
 
 var MT5_LABEL={cs:'Contract size', ccy:'Profit currency', step:'Volume step'};
+
+// While typing, a half-entered value ('1', '10' for 100000) is a mismatch on every
+// keystroke and the red box would pop in and out. A match shows at once; a
+// mismatch only after a short pause (or when the field is left).
+var MT5_MISMATCH_DELAY = 700, mt5Timer = null;
+function onMt5Input(){
+  clearTimeout(mt5Timer); mt5Timer=null;
+  var c=mt5SpecCheck(currentPreset(),$('mt5Cs').value,$('mt5Ccy').value,$('mt5Step').value);
+  if(!c || c.ok){ renderMt5(); return; }
+  mt5Timer=setTimeout(function(){ mt5Timer=null; renderMt5(); }, MT5_MISMATCH_DELAY);
+}
+// Leaving a field flushes a pending mismatch. Only then: re-rendering an already
+// shown result would swap out the "Use MT5 value" button under the user's tap.
+function onMt5Change(){
+  if(!mt5Timer) return;
+  clearTimeout(mt5Timer); mt5Timer=null; renderMt5();
+}
 
 function renderMt5(){
   var out=$('mt5Out'), p=currentPreset();
@@ -1678,9 +1698,12 @@ function bind(){
   on('szSplitR','input',update);
   on('szSplitPct','input',update);
   on('mt5Toggle','click',toggleMt5);
-  on('mt5Cs','input',renderMt5);
-  on('mt5Ccy','input',function(){ this.value=this.value.toUpperCase(); renderMt5(); });
-  on('mt5Step','input',renderMt5);
+  on('mt5Cs','input',onMt5Input);
+  on('mt5Ccy','input',function(){ this.value=this.value.toUpperCase(); onMt5Input(); });
+  on('mt5Step','input',onMt5Input);
+  on('mt5Cs','change',onMt5Change);
+  on('mt5Ccy','change',onMt5Change);
+  on('mt5Step','change',onMt5Change);
   on('mt5Out','click',function(e){ if(e.target && e.target.id==='mt5Use') useMt5Value(); });
   on('szEntry','input',update);
   on('szSL','input',update);

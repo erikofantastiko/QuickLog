@@ -97,6 +97,9 @@
 .tl .sz-ord-g .cpv{font-family:var(--mn);font-size:var(--fs-sm);overflow-wrap:anywhere}
 .tl .sz-note{font-size:var(--fs-sm);color:var(--tx2);padding:6px 0}
 .tl .sz-ok{margin-top:10px;padding:10px 12px;border-radius:8px;font-size:var(--fs-sm);background:var(--gnbg);color:var(--gn);border:1px solid rgba(62,207,142,.3)}
+.tl .mt5-row{margin-top:8px;display:flex;align-items:center;gap:10px;min-height:30px}
+.tl .mt5-badge{font-size:var(--fs-xs);color:var(--gn);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl .mt5 .r3{align-items:end}
 .tl .mt5{margin-top:10px;padding:12px;background:var(--sf);border:1px solid var(--bd);border-radius:var(--r)}
 .tl .hint{font-size:var(--fs-xs);color:var(--tx3);margin-top:-12px;margin-bottom:20px;line-height:1.4}
 .tl .tst{
